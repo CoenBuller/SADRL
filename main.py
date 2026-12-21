@@ -12,9 +12,9 @@ from flax.serialization import to_bytes
 from src.config import Config
 from src.algorithms.IPPO import make_train_IPPO
 from src.algorithms.MAPPO import make_train_MAPPO
-from algorithms.recurrent_mappo import make_train_recurrent as make_train_RecurrentMAPPO
-from algorithms.recurrent_ippo import make_train_recurrent as make_train_RecurrentIPPO
-from algorithms.recurrent_state_ippo import make_train_recurrent as make_train_RecurrentStateIPPO
+from src.algorithms.recurrent_mappo import make_train_recurrent as make_train_RecurrentMAPPO
+from src.algorithms.recurrent_ippo import make_train_recurrent as make_train_RecurrentIPPO
+from src.algorithms.recurrent_state_ippo import make_train_recurrent as make_train_RecurrentStateIPPO
 from src.evaluate import make_gif
 
 _BOOL = lambda x: (str(x).lower() in ["true", "1", "yes"])

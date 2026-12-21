@@ -43,7 +43,7 @@ NUM_MINIBATCHES: 10
 # Optimizer
 MAX_GRAD_NORM: 0.5
 ANNEAL_LR: true
-LR: 0.0003
+LR: 0.0005
 
 # Advantage & Loss
 GAMMA: 0.99
