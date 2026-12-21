@@ -26,12 +26,13 @@ def next_embedding_loss(
     pred_next_emb: jnp.ndarray,
     target_next_emb: jnp.ndarray,
     dones: jnp.ndarray,
-    min_std: float = 0.1,
+    min_std: float = 0.05,
     var_coef: float = 0.1,
-) -> jnp.ndarray:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Predict direction of z_{t+1} from (rnn_out_t, a_t) via cosine distance + VICReg std hinge."""
     if pred_next_emb.shape[0] < 2:
-        return jnp.zeros(())
+        z = jnp.zeros(())
+        return z, z, z
 
     pred_t = pred_next_emb[:-1]                  # (T-1, B, D)
     target_tp1 = target_next_emb[1:]             # (T-1, B, D) already stop_gradient'd
@@ -46,7 +47,7 @@ def next_embedding_loss(
     flat_pred = pred_norm.reshape((-1, pred_norm.shape[-1]))
     std_per_dim = jnp.sqrt(jnp.var(flat_pred, axis=0) + 1e-4)
     var_penalty = jnp.mean(jax.nn.relu(min_std - std_per_dim))
-    return pred_loss + var_coef * var_penalty
+    return pred_loss + var_coef * var_penalty, pred_loss, var_penalty
 
 
 def make_train_recurrent(config):
@@ -286,14 +287,22 @@ def make_train_recurrent(config):
 
                         if predict_next_state and next_state_out is not None:
                             (actor_pred, actor_target), (critic_pred, critic_target) = next_state_out
-                            actor_next_emb_loss = next_embedding_loss(
+                            (
+                                actor_next_emb_loss,
+                                actor_next_cos_dist,
+                                actor_next_var_penalty,
+                            ) = next_embedding_loss(
                                 actor_pred,
                                 actor_target,
                                 traj_batch.done,
                                 min_std=next_var_min_std,
                                 var_coef=next_var_coef,
                             )
-                            critic_next_emb_loss = next_embedding_loss(
+                            (
+                                critic_next_emb_loss,
+                                critic_next_cos_dist,
+                                critic_next_var_penalty,
+                            ) = next_embedding_loss(
                                 critic_pred,
                                 critic_target,
                                 traj_batch.done,
@@ -303,7 +312,11 @@ def make_train_recurrent(config):
                             next_emb_loss = actor_next_emb_loss + critic_next_emb_loss
                         else:
                             actor_next_emb_loss = jnp.zeros(())
+                            actor_next_cos_dist = jnp.zeros(())
+                            actor_next_var_penalty = jnp.zeros(())
                             critic_next_emb_loss = jnp.zeros(())
+                            critic_next_cos_dist = jnp.zeros(())
+                            critic_next_var_penalty = jnp.zeros(())
                             next_emb_loss = jnp.zeros(())
 
                         total_loss = (
@@ -321,7 +334,11 @@ def make_train_recurrent(config):
                             pos_loss,
                             next_emb_loss,
                             actor_next_emb_loss,
+                            actor_next_cos_dist,
+                            actor_next_var_penalty,
                             critic_next_emb_loss,
+                            critic_next_cos_dist,
+                            critic_next_var_penalty,
                         )
                         return total_loss, aux_metrics
 
@@ -378,7 +395,11 @@ def make_train_recurrent(config):
                 pos_loss,
                 next_emb_loss,
                 actor_next_emb_loss,
+                actor_next_cos_dist,
+                actor_next_var_penalty,
                 critic_next_emb_loss,
+                critic_next_cos_dist,
+                critic_next_var_penalty,
             ) = loss_info
 
             episode_return = returned_ep_returns.mean()
@@ -407,7 +428,11 @@ def make_train_recurrent(config):
                 "losses/pos_loss": pos_loss.mean(),
                 "losses/next_emb_loss": next_emb_loss.mean(),
                 "losses/actor_next_emb_loss": actor_next_emb_loss.mean(),
+                "losses/actor_next_emb_cos_dist": actor_next_cos_dist.mean(),
+                "losses/actor_next_emb_var_penalty": actor_next_var_penalty.mean(),
                 "losses/critic_next_emb_loss": critic_next_emb_loss.mean(),
+                "losses/critic_next_emb_cos_dist": critic_next_cos_dist.mean(),
+                "losses/critic_next_emb_var_penalty": critic_next_var_penalty.mean(),
             }
 
             if isinstance(traj_batch.info, dict):
