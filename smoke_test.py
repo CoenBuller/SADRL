@@ -27,8 +27,8 @@ import jax
 import numpy as np
 
 from src.algorithms.MAPPO import make_train_MAPPO
-from src.algorithms.RecurrentMAPPO import make_train_recurrent as make_train_recurrent_mappo
-from src.algorithms.RecurrentStateIPPO import make_train_recurrent as make_train_recurrent_ippo
+from socialjax_mario.code.algorithms.IPPO.recurrent_mappo import make_train_recurrent as make_train_recurrent_mappo
+from socialjax_mario.code.algorithms.IPPO.recurrent_state_ippo import make_train_recurrent as make_train_recurrent_ippo
 from src.environments.env_wrapper import Environment
 
 
