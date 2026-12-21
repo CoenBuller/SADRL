@@ -1,4 +1,5 @@
 import argparse
+import fnmatch
 import json
 import re
 from pathlib import Path
@@ -28,6 +29,22 @@ def _trapz(y: np.ndarray, x: np.ndarray) -> float:
 def is_cnn_algo(algo: str) -> bool:
     return (algo or "").strip().lower().endswith("_cnn")
 
+def _should_skip_file(csv_path: Path, skip_patterns: list[str]) -> bool:
+    if not skip_patterns:
+        return False
+    base_prefix = (
+        csv_path.name[: -len("_history.csv")]
+        if csv_path.name.endswith("_history.csv")
+        else csv_path.stem
+    )
+    candidates = {csv_path.name, csv_path.stem, base_prefix, str(csv_path)}
+    for pat in skip_patterns:
+        pat_name = Path(pat).name
+        if pat in candidates or pat_name in candidates:
+            return True
+        if any(fnmatch.fnmatch(c, pat) or fnmatch.fnmatch(c, pat_name) for c in candidates):
+            return True
+    return False
 
 def normalize_metrics_df(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize returned_episode_returns / returned_episode_return to rollout/episode_return."""
@@ -533,7 +550,7 @@ def _plot_group_diagnostics(
             if show_seeds and arr.shape[0] > 1:
                 for row_i in range(arr.shape[0]):
                     ax.plot(grid, arr[row_i], color=c, lw=0.8, alpha=0.25, linestyle="--")
-            ax.plot(grid, mean, color=c, lw=2.2, label=f"{v} (n={len(v_runs)})")
+            ax.plot(grid, mean, color=c, lw=2.2, label=f"{v}")
             if np.any(std > 0):
                 ax.fill_between(grid, mean - std, mean + std, color=c, alpha=0.18)
             plotted_any = True
@@ -563,7 +580,7 @@ def _plot_group_diagnostics(
             if show_seeds and arr.shape[0] > 1:
                 for row_i in range(arr.shape[0]):
                     ax.plot(grid, arr[row_i], color=c, lw=0.8, alpha=0.25, linestyle="--")
-            ax.plot(grid, mean, color=c, lw=2.2, label=f"{v} (n={len(v_runs)})")
+            ax.plot(grid, mean, color=c, lw=2.2, label=f"{v}")
             if np.any(std > 0):
                 ax.fill_between(grid, mean - std, mean + std, color=c, alpha=0.18)
 
@@ -726,6 +743,12 @@ def main():
         help="Comma-separated algos to cap at --cnn_max_steps (default: 'mappo_cnn,ippo_cnn')",
     )
     parser.add_argument(
+        "--skip_files",
+        nargs="+",
+        default=[],
+        help="Filenames, run prefixes, or glob patterns to skip (space- or comma-separated)",
+    )
+    parser.add_argument(
         "--cnn_return_divisor",
         type=float,
         default=50.0,
@@ -803,9 +826,19 @@ def main():
         else {a.strip() for a in args.smooth_algos.split(",") if a.strip()}
     )
 
+    skip_patterns = [
+        item.strip()
+        for entry in args.skip_files
+        for item in entry.split(",")
+        if item.strip()
+    ]
+
     per_run_rows = []
     valid_runs = []
     for csv_path in csv_files:
+        if _should_skip_file(csv_path, skip_patterns):
+            print(f"Skipping file: {csv_path.name}")
+            continue
         base_prefix = csv_path.name[: -len("_history.csv")]
         meta_path = csv_path.parent / f"{base_prefix}_meta.json"
         info = parse_run_metadata(csv_path, meta_path if meta_path.exists() else None, load_df=True)
@@ -852,8 +885,14 @@ def main():
         if args.smooth_window > 1 and (smooth_targets is None or info["algo"] in smooth_targets):
             df = smooth_series(df, window=args.smooth_window, method=args.smooth_method)
 
+        cnn_rename = {"mappo_cnn": "MAPPO", "ippo_cnn": "IPPO"}
+        if info["algo"] in cnn_rename:
+            info["algo"] = cnn_rename[info["algo"]]
+            info["variant"] = f"{info['algo']}+pos" if info["has_pos"] else f"{info['algo']}+no_pos"
+
         if df.empty:
             continue
+
 
         info["df"] = df
         stats = summarize_single_run(df, tail_frac=args.tail_frac)
